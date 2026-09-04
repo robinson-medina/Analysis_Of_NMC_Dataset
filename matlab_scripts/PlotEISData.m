@@ -118,7 +118,7 @@ for fileIdx = 1:length(csvFiles)
     saveFilename = fullfile(pngsDir, [stageName '_' fileBaseName '_NyquistPlot.png']);
 
     % Call the plotNyquistDiagram function
-    fig = plotNyquistDiagram(data, figTitle, saveFilename, 12000);
+    fig = plotNyquistDiagram(data, figTitle, saveFilename, 12000, true);
 
     fprintf('Nyquist diagram generated and saved\n');
 

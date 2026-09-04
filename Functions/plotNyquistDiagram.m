@@ -1,4 +1,4 @@
-function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
+function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq, zoomToCapacitive)
 %PLOTNYQUISTDIAGRAM Plot Nyquist diagram from impedance data
 %   fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq) plots a 
 %   Nyquist diagram from the provided data table. The function automatically 
@@ -11,6 +11,11 @@ function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
 %       plotTitle - Custom title for the plot
 %       savePath - Path to save the figure (empty string to skip saving)
 %       maxFreq - Maximum frequency for data inclusion (Hz)
+%       zoomToCapacitive - optional logical (default false). When true, the
+%              axes are focused on the capacitive/semicircle region instead of
+%              the full inductive high-frequency tail, which on these
+%              low-impedance cells is ~5x larger than the features of interest
+%              and otherwise flattens the plot. No data is discarded.
 %
 %   Output:
 %       fig - Figure handle
@@ -27,6 +32,9 @@ function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
     end
     if nargin < 4 || isempty(maxFreq)
         maxFreq = 12000;
+    end
+    if nargin < 5 || isempty(zoomToCapacitive)
+        zoomToCapacitive = false;
     end
     
     % Get column names
@@ -60,6 +68,8 @@ function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
     
     % Plot data for each SoC
     legendEntries = {};
+    allReal = [];
+    allImgNeg = [];
     for i = 1:length(socValues)
         socVal = socValues{i};
         
@@ -101,6 +111,9 @@ function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
             fprintf('Warning: No valid data for SoC%s, skipping...\n', socVal);
             continue;
         end
+
+        allReal = [allReal; rReal(:)]; %#ok<AGROW>
+        allImgNeg = [allImgNeg; -rImg(:)]; %#ok<AGROW>
         
         % Plot Nyquist curve
         h = plot(rReal, -rImg, 'o-', 'Color', colors(i,:), 'LineWidth', 1.5, ...
@@ -136,6 +149,25 @@ function fig = plotNyquistDiagram(data, plotTitle, savePath, maxFreq)
     
     % Make axes equal for proper Nyquist representation
     axis equal;
+
+    % Optional zoom onto the capacitive region (see zoomToCapacitive above).
+    if zoomToCapacitive && ~isempty(allImgNeg)
+        yMax = max(allImgNeg);
+        if isfinite(yMax) && yMax > 0
+            yLo = -0.25 * yMax;
+            yHi = 1.15 * yMax;
+            sel = allImgNeg >= yLo;
+            if any(sel)
+                xLo = min(allReal(sel));
+                xHi = max(allReal(sel));
+                xPad = 0.05 * max(xHi - xLo, eps);
+                % Equal aspect would squeeze this window flat, so release it.
+                axis normal;
+                xlim([xLo - xPad, xHi + xPad]);
+                ylim([yLo, yHi]);
+            end
+        end
+    end
     
     % Add grid
     grid on;

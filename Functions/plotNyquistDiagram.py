@@ -15,7 +15,8 @@ import matplotlib.pyplot as plt
 import re
 
 
-def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_freq=12000):
+def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_freq=12000,
+                         zoom_to_capacitive=False):
     """
     Plot Nyquist diagram from impedance data.
     
@@ -30,6 +31,11 @@ def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_f
         Path to save the figure (empty string to skip saving)
     max_freq : float, optional
         Maximum frequency for data inclusion in Hz (default: 12000)
+    zoom_to_capacitive : bool, optional
+        When True, focus the axes on the capacitive/semicircle region instead of
+        the full inductive high-frequency tail, which on these low-impedance
+        cells is ~5x larger than the features of interest and otherwise flattens
+        the plot. No data is discarded (default: False).
     
     Returns
     -------
@@ -64,6 +70,8 @@ def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_f
     
     # Plot data for each SoC
     legend_entries = []
+    all_real = []
+    all_img_neg = []
     for i, soc_val in enumerate(soc_values):
         # Column names for this SoC
         r_real_col = f'R_real_ohm_SoC{soc_val}'
@@ -99,6 +107,9 @@ def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_f
             print(f'Warning: No valid data for SoC{soc_val}, skipping...')
             continue
         
+        all_real.append(r_real)
+        all_img_neg.append(-r_img)
+        
         # Plot Nyquist curve (-r_img on y-axis for conventional Nyquist representation)
         ax.plot(r_real, -r_img, 'o-', color=colors[i], linewidth=1.5,
                 markersize=4, markerfacecolor=colors[i], label=f'SoC {soc_val}%')
@@ -116,6 +127,22 @@ def plot_nyquist_diagram(data, plot_title='Nyquist Diagram', save_path='', max_f
     
     # Make axes equal for proper Nyquist representation
     ax.set_aspect('equal', adjustable='box')
+
+    # Optional zoom onto the capacitive region (see zoom_to_capacitive above).
+    if zoom_to_capacitive and all_img_neg:
+        real_all = np.concatenate(all_real)
+        img_all = np.concatenate(all_img_neg)
+        y_max = np.max(img_all)
+        if np.isfinite(y_max) and y_max > 0:
+            y_lo, y_hi = -0.25 * y_max, 1.15 * y_max
+            sel = img_all >= y_lo
+            if np.any(sel):
+                x_lo, x_hi = np.min(real_all[sel]), np.max(real_all[sel])
+                x_pad = 0.05 * max(x_hi - x_lo, np.finfo(float).eps)
+                # Equal aspect would squeeze this window flat, so release it.
+                ax.set_aspect('auto')
+                ax.set_xlim(x_lo - x_pad, x_hi + x_pad)
+                ax.set_ylim(y_lo, y_hi)
     
     # Add grid
     ax.grid(True, which='both', linestyle='-', alpha=0.7)

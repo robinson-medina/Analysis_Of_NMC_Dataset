@@ -111,12 +111,16 @@ def main(eis_folder_override=None):
                 continue
 
             file_base_name = filepath.stem
-            fig_title = f"Nyquist Diagram: - {file_base_name}"
+            # Stage-qualify the title and filename so the same cell measured at
+            # BoL, MoL and EoL cannot overwrite itself (parity with PlotEISData.m).
+            stage_name = eis_folder.name
+            fig_title = f"Nyquist Diagram: - {file_base_name} ({stage_name})"
 
             # R-022: save to JournalScripts/pngs/, never back into the read-only EIS data folder.
-            save_filename = PNGS_DIR / f"{file_base_name}_NyquistPlot.png"
+            save_filename = PNGS_DIR / f"{stage_name}_{file_base_name}_NyquistPlot.png"
 
-            plot_nyquist_diagram(data, fig_title, str(save_filename), max_freq=12000)
+            plot_nyquist_diagram(data, fig_title, str(save_filename), max_freq=12000,
+                                 zoom_to_capacitive=True)
             print("Nyquist diagram generated and saved")
 
         except Exception as exc:  # noqa: BLE001 - mirrors MATLAB's per-file try/continue

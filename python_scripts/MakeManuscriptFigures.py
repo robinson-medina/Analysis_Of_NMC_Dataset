@@ -12,6 +12,8 @@ Figure -> generator map (mirrors the MATLAB orchestrator):
     <cell>_CharacterizationOCV/EIS.pdf -> PlotCharacterizationResults.py (Cell_4/Cell_6/Cell_15)
     CyclicAgeing.pdf / CalendarAgeing  -> PlotAgeingCombinedOverview.py
     <cell>_Summary.pdf                 -> PlotCellSummary.py (example cell)
+    <cell>_Overview.png etc.           -> ExtractAgeingData.py (every cyclic/calendar cell)
+    <stage>_<cell>_..._NyquistPlot.png -> PlotEISData.py (one run per BoL/MoL/EoL stage)
 
 NOTE (documented decision): `python_scripts/PlotCharacterizationData_Cell15.py` is a
 generic per-file debug plotter (todo #006) and does NOT yet reproduce the
@@ -28,11 +30,14 @@ Compliance: R-001, R-013, R-016, R-022.
 """
 
 import importlib
+import os
 import shutil
 import sys
 import time
 import traceback
 from pathlib import Path
+
+import matplotlib.pyplot as plt
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
@@ -48,6 +53,106 @@ from get_figure_output_dir import get_figure_output_dir  # noqa: E402
 # Own R-022 folder that collects every manuscript figure this driver produces.
 _MANUSCRIPT_DIR = get_figure_output_dir('MakeManuscriptFigures')
 _FIGURES_PYTHON_ROOT = _MANUSCRIPT_DIR.parent
+
+# Read-only dataset root (R-001), mirroring the MATLAB orchestrator's dataRoot.
+_DATA_ROOT = Path(r'\\tsn.tno.nl\RA-Data\SV\sv-072952\BTS Data\NEXTBMS\ZenodoRoot')
+_EIS_ROOT_DIR = _DATA_ROOT / '4_Ageing' / 'EIS_data'
+
+
+def _run_all_cell_overviews():
+    """Regenerate every cyclic and calendar cell's overview diagnostics.
+
+    Python counterpart of the MATLAB orchestrator's runAllCellOverviews: enumerate
+    the actual dataset cell folders and run ExtractAgeingData once per cell,
+    collecting failures so one bad cell cannot abort the roster.
+    """
+
+    extract_ageing_data = importlib.import_module('ExtractAgeingData')
+    sources = ((_DATA_ROOT / '4_Ageing' / 'Cyclic_ageing_data', 'cyclic'),
+               (_DATA_ROOT / '4_Ageing' / 'Calendar_ageing_data', 'calendar'))
+
+    failures = []
+    # ExtractAgeingData.main() takes its overrides from the environment, so save and
+    # restore whatever the surrounding run had set.
+    saved_env = {k: os.environ.get(k) for k in ('WAVE8_CELL', 'WAVE8_FOLDER')}
+    try:
+        for source_dir, label in sources:
+            if not source_dir.is_dir():
+                failures.append(f'{label}: source folder not found: {source_dir}')
+                print(f'[MakeManuscriptFigures] FAIL overview source: {source_dir}', file=sys.stderr)
+                continue
+            cell_dirs = sorted(d for d in source_dir.glob('Cell_*') if d.is_dir())
+            for cell_index, cell_dir in enumerate(cell_dirs, start=1):
+                cell_id = cell_dir.name
+                print(f'[MakeManuscriptFigures] Overview {label} '
+                      f'{cell_index}/{len(cell_dirs)}: {cell_id}')
+                try:
+                    os.environ['WAVE8_CELL'] = cell_id
+                    os.environ['WAVE8_FOLDER'] = str(source_dir)
+                    extract_ageing_data.main()
+                    print(f'[MakeManuscriptFigures] PASS overview: {cell_id}')
+                except Exception as exc:  # noqa: BLE001 - mirrors MATLAB's per-cell try/catch
+                    failures.append(f'{cell_id} ({label}): {exc}')
+                    print(f'[MakeManuscriptFigures] FAIL overview: {cell_id}\n    {exc}',
+                          file=sys.stderr)
+                finally:
+                    plt.close('all')
+    finally:
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    # Finish the full roster before surfacing failures to the enclosing stage.
+    if failures:
+        raise RuntimeError(
+            f'{len(failures)} all-cell overview run(s) failed:\n' + '\n'.join(failures))
+
+
+def _run_all_cell_eis():
+    """Regenerate every EIS figure from every available ageing life-stage folder.
+
+    Python counterpart of the MATLAB orchestrator's runAllCellEis: one
+    PlotEISData run per '*_EIS' stage folder, then assert that each
+    '*_impedanceData.csv' produced its stage-qualified Nyquist PNG.
+    """
+
+    plot_eis_data = importlib.import_module('PlotEISData')
+    eis_output_dir = get_figure_output_dir('PlotEISData')
+    stage_dirs = sorted(d for d in _EIS_ROOT_DIR.glob('*_EIS') if d.is_dir())
+    if not stage_dirs:
+        raise FileNotFoundError(f'No "*_EIS" stage folders found under {_EIS_ROOT_DIR}')
+
+    failures = []
+    for stage_index, stage_dir in enumerate(stage_dirs, start=1):
+        stage_name = stage_dir.name
+        input_files = sorted(stage_dir.glob('*_impedanceData.csv'))
+        print(f'[MakeManuscriptFigures] EIS stage {stage_index}/{len(stage_dirs)}: '
+              f'{stage_name} ({len(input_files)} files)')
+        try:
+            if not input_files:
+                raise FileNotFoundError(
+                    f'No "*_impedanceData.csv" files found in EIS stage folder: {stage_dir}')
+
+            plot_eis_data.main(eis_folder_override=stage_dir)
+
+            # Confirm every source file produced a unique, stage-qualified R-022 PNG.
+            for input_file in input_files:
+                output_file = eis_output_dir / f'{stage_name}_{input_file.stem}_NyquistPlot.png'
+                if not output_file.is_file():
+                    raise FileNotFoundError(
+                        f'Expected EIS output was not created: {output_file}')
+            print(f'[MakeManuscriptFigures] PASS EIS stage: {stage_name}')
+        except Exception as exc:  # noqa: BLE001 - mirrors MATLAB's per-stage try/catch
+            failures.append(f'{stage_name}: {exc}')
+            print(f'[MakeManuscriptFigures] FAIL EIS stage: {stage_name}\n    {exc}',
+                  file=sys.stderr)
+
+    # Finish the full roster before surfacing failures to the enclosing stage.
+    if failures:
+        raise RuntimeError(
+            f'{len(failures)} EIS stage run(s) failed:\n' + '\n'.join(failures))
 
 
 def _consolidate(stems, since_ts):
@@ -133,6 +238,18 @@ def main():
         lambda: importlib.import_module('PlotCellSummary').main(cell_num='Cell_35'),
         stems=('PlotCellSummary',))
     results.append(('PlotCellSummary', ok, err))
+
+    ok, err = _run_stage(
+        'All cyclic/calendar cell overviews (ExtractAgeingData)',
+        _run_all_cell_overviews,
+        stems=())
+    results.append(('ExtractAgeingData (all cells)', ok, err))
+
+    ok, err = _run_stage(
+        'PlotEISData (all cells x BoL/MoL/EoL Nyquist PNGs)',
+        _run_all_cell_eis,
+        stems=())
+    results.append(('PlotEISData', ok, err))
 
     print('\n' + '=' * 60)
     print('MakeManuscriptFigures: summary')
