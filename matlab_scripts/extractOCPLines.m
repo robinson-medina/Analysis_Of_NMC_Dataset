@@ -499,10 +499,10 @@ ylabel(axCathodePub, 'Voltage [V]', 'FontName', 'Times New Roman', 'FontSize', p
 % legend on panel (a) covers both panels. NOTE: do not call legend() on
 % axCathodePub at all - a lingering legend would auto-append data1/data2
 % entries when the slow curves are plotted later.
-% Baked-in panel letter (R-024), inside the axes at the top-left corner.
-text(axCathodePub, 0.02, 0.96, '(b)', 'Units', 'normalized', ...
+% Baked-in panel letter (R-024), inside the axes at the bottom-left corner.
+text(axCathodePub, 0.02, 0.04, '(b)', 'Units', 'normalized', ...
 	'FontName', 'Times New Roman', 'FontSize', pubFontSizePt, ...
-	'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');
+	'HorizontalAlignment', 'left', 'VerticalAlignment', 'bottom');
 
 % NOTE: export moved to the end of the slow charge/discharge section below,
 % once the cathode slow curves have been overlaid onto this same figure.

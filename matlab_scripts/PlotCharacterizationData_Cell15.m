@@ -488,8 +488,10 @@ fprintf('Combined data ready. Total duration: %.2f days\n', timeTotal_days(end))
 % double-column text width after exportgraphics applies its tight crop
 % Figure width is tuned for the target column span after tight cropping.
 PUB_FONTSIZE = 8;
-FIG_W_CM = 18.82;
-FIG_H_CM = 12.98;
+FIG_W_CM = 18.73;
+% The height is independently tuned so the full tight-cropped PDF canvas
+% matches the 502 x 239 pt reference-cycle figure while retaining three rows.
+FIG_H_CM = 9.14;
 fig = figure('Units','centimeters','Position',[2 2 FIG_W_CM FIG_H_CM]);
 % Lock paper position to the figure size in centimeters so exportgraphics does
 % not rescale the figure (and therefore the fonts) on export.

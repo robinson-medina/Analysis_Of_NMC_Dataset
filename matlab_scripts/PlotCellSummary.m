@@ -517,7 +517,7 @@ end
 eisStageColors  = [eisColBoL; [0 140 70] ./ 255; eisColEoL];
 eisStageMarkers = {'o', 's', 'd'};
 
-%% Row 5: Li-stripping vs age (full width, directly below Capacity/Resistance)
+%% Row 5: Power-law residual vs age (full width, directly below Capacity/Resistance)
 % Placed immediately under the capacity / resistance trend and sharing the
 % same datetime window/ticks so the two age panels line up.
 ax_dVdt = nexttile(tl, 25, [1 6]);
@@ -532,7 +532,7 @@ hold(ax_dVdt, 'on');
 % to the I/V/T bands above.
 if nAllDVdt == 0
     text(ax_dVdt, 0.5, 0.5, ...
-        sprintf('No segments at %.1f A\nfound for Li-stripping', fastChargeI_A), ...
+        sprintf('No post-charge segments at %.1f A found', fastChargeI_A), ...
         'Units','normalized','HorizontalAlignment','center', ...
         'FontName', PUB_FONT, 'FontSize', PUB_FONTSIZE-1);
 else
@@ -558,7 +558,7 @@ else
 end
 xlabel(ax_dVdt, 'Date');
 ylabel(ax_dVdt, 'Power-law fit RMSE [mV/s]'); % R-020
-title(ax_dVdt, 'Li-stripping vs age', 'FontWeight','normal');
+title(ax_dVdt, 'Power-law residual vs age', 'FontWeight','normal');
 ylim(ax_dVdt, [0 strippingRMSE_yMax_mVpers]);  % fixed across cells (A-002)
 grid(ax_dVdt, 'on'); box(ax_dVdt, 'on');
 % Align this datetime x-axis with the top time-series/cap-res axis set.

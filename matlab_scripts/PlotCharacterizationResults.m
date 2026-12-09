@@ -69,8 +69,9 @@ LW_AUX   = 0.75;                                     % connectors / box edges
 
 tempColors = {darkblue; green; black; red};         % maps to tempsToShow_C order (0/5/25/45)
 
-% Figure sizes (cm). Single-column figures; tune with pdfinfo -box per R-021.
-OCV_W_CM = 9.37;  OCV_H_CM = 9.6;                    % two stacked panels with fixed plot boxes; width tuned for 97% columnwidth
+% Figure sizes (cm). The OCV canvas is tuned to the 245 x 177 pt OCP_HalfCell
+% reference PDF after exportgraphics tight-crops the figure.
+OCV_W_CM = 9.23;  OCV_H_CM = 6.38;
 EIS_W_CM = 9.25;  EIS_H_CM = 5.2;                    % compact 1x3 Nyquist layout; width tuned for 97% columnwidth
 
 % --- Output location (R-022) ----------------------------------------------
@@ -200,10 +201,11 @@ figOCV = figure('Color', 'w', 'Units', 'centimeters', ...
 styleAx = {'FontName', PUB_FONT, 'FontSize', PUB_FONTSIZE, 'LineWidth', LW_AXES, ...
     'LabelFontSizeMultiplier', 1, 'TitleFontSizeMultiplier', 1};
 
-% R-023: fix each panel's plot box to 3.5190 cm high (cm InnerPosition, so the
-% box height is exact and independent of the figure canvas / tight crop).
-OCV_PANEL_H_CM = 3.5190;
-ocvLeftM = 1.35; ocvRightM = 0.30; ocvBotM = 1.20; ocvGap = 1.05;
+% Scale the stacked-panel geometry with the matched OCV canvas height.
+ocvLayoutScale = OCV_H_CM / 9.6;
+OCV_PANEL_H_CM = 3.5190 * ocvLayoutScale;
+ocvLeftM = 1.35; ocvRightM = 0.30;
+ocvBotM = 1.20 * ocvLayoutScale; ocvGap = 1.05 * ocvLayoutScale;
 ocvPlotW = OCV_W_CM - ocvLeftM - ocvRightM;
 
 % --- (a) OCV vs SoC: discharge + charge -----------------------------------
@@ -219,8 +221,8 @@ xlim(axA, [0 100]);
 grid(axA, 'on'); box(axA, 'on'); set(axA, styleAx{:});
 legend(axA, [hDis hChg], {'Discharge', 'Charge'}, 'Location', 'northwest', ...
     'Box', 'off', 'FontName', PUB_FONT, 'FontSize', PUB_FONTSIZE);
-text(axA, 0.02, 0.93, '(a)', 'Units', 'normalized', 'FontName', PUB_FONT, ...
-    'FontSize', PUB_FONTSIZE, 'FontWeight', 'bold');
+ text(axA, 0.02, 0.93, '(a)', 'Units', 'normalized', 'FontName', PUB_FONT, ...
+     'FontSize', PUB_FONTSIZE, 'FontWeight', 'normal');
 
 % --- (b) dV vs SoC per temperature (discharge sweeps, vs pre-sweep 25 degC) -
 axB = axes(figOCV, 'Units', 'centimeters', 'PositionConstraint', 'innerposition', ...
@@ -246,8 +248,8 @@ ylabel(axB, '\DeltaV vs 25 \circC [mV]');            % R-020
 xlim(axB, [0 100]); grid(axB, 'on'); box(axB, 'on'); set(axB, styleAx{:});
 legend(axB, hT, lblT, 'Location', 'northeast', 'Box', 'off', ...
     'Orientation', 'horizontal', 'FontName', PUB_FONT, 'FontSize', PUB_FONTSIZE);
-text(axB, 0.02, 0.93, '(b)', 'Units', 'normalized', 'FontName', PUB_FONT, ...
-    'FontSize', PUB_FONTSIZE, 'FontWeight', 'bold');
+ text(axB, 0.02, 0.93, '(b)', 'Units', 'normalized', 'FontName', PUB_FONT, ...
+     'FontSize', PUB_FONTSIZE, 'FontWeight', 'normal');
 
 linkaxes([axA axB], 'x');
 
@@ -272,7 +274,7 @@ figEIS = figure('Color', 'w', 'Units', 'centimeters', ...
 tl = tiledlayout(figEIS, 1, numel(eisSoCList), ...
     'TileSpacing', 'compact', 'Padding', 'compact');
 tl.Units = 'normalized';
-tl.OuterPosition = [0 0.25 1 0.75];              % pin panels; reserve bottom band for x-label + legend
+tl.OuterPosition = [0 0.28 1 0.72];              % pin panels; reserve bottom band for x-label + legend
 
 nS = numel(eisSoCList); nT = numel(tempsToShow_C);
 reC = cell(nS, nT); imC = cell(nS, nT); fC = cell(nS, nT);  % cached traces [m\Omega], [Hz]
@@ -346,7 +348,7 @@ lgdE = legend(tempHandles, arrayfun(@(t) sprintf('%d \\circC', t), tempsToShow_C
     'FontSize', PUB_FONTSIZE, 'Orientation', 'horizontal');
 drawnow;
 lgdE.Units = 'normalized';
-lgdE.Position = [0.08 0.015 0.84 0.05];            % bottom of reserved band, below the x-label
+lgdE.Position = [0.08 0 0.84 0.04];                % bottom of reserved band, below the x-label
 
 figEIS.PaperPositionMode = 'auto';
 for ax = findall(figEIS, 'Type', 'axes')'
