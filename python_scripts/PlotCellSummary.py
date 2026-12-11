@@ -325,10 +325,10 @@ def main(cell_num='Cell_22', desired_folder=None):
     for ax in (ax_i, ax_v, ax_t, ax_cap_res):
         ax.set_xlim(common_xlim)
 
-    # --- Row 5: Li-stripping vs age (power-law fit RMSE) ---------------------
+    # --- Row 5: Power-law residual vs age -----------------------------------
     ax_dvdt = fig.add_subplot(gs[4, :])
     if n_all_dvdt == 0:
-        ax_dvdt.text(0.5, 0.5, f'No segments at {fast_charge_i_a:.1f} A\nfound for Li-stripping',
+        ax_dvdt.text(0.5, 0.5, f'No post-charge segments at {fast_charge_i_a:.1f} A found',
                      transform=ax_dvdt.transAxes, ha='center', fontsize=PUB_FONTSIZE - 1)
     else:
         strip_colors = [_nearest_color(t, valid_start_time, checkup_colors) for t in stripping_time]
@@ -339,7 +339,7 @@ def main(cell_num='Cell_22', desired_folder=None):
         ax_dvdt.set_xlim(common_xlim)
     ax_dvdt.set_xlabel('Date')
     ax_dvdt.set_ylabel('Power-law fit RMSE [mV/s]')
-    ax_dvdt.set_title('Li-stripping vs age', fontweight='normal')
+    ax_dvdt.set_title('Power-law residual vs age', fontweight='normal')
     ax_dvdt.set_ylim(0, stripping_rmse_y_max_mvpers)
     ax_dvdt.grid(True)
 

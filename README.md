@@ -176,7 +176,7 @@ driver collects refreshed manuscript PDFs and PNGs in
 `matlab/MakeManuscriptFigures/` under the selected output root. Individual
 generators also retain their outputs in their own subdirectories.
 
-The Python compatibility implementation runs seven figure-generation stages:
+The Python compatibility implementation runs nine figure-generation stages:
 
 ```bash
 cd python_scripts
@@ -203,7 +203,7 @@ The public repository contains the following maintained MATLAB entry points:
 | `PlotCharacterizationResults.m` | Create per-cell OCV and EIS characterisation results. |
 | `PlotEISData.m` | Create BoL, MoL, and EoL ageing Nyquist plots. |
 | `PlotLiStrippingDerivatives_Cell35.m` | Plot the lithium-stripping derivative analysis for `Cell_35`. |
-| `PlotLiStrippingMethods_Cell35.m` | Create the lithium-stripping methods figure for `Cell_35`. |
+| `PlotLiStrippingMethods_Cell35.m` | Compare selected post-charge segments from `Cell_60` and `Cell_12`. |
 | `PlotReferencePerformanceCycleFigure_Cell68.m` | Create the reference-performance-cycle figure for `Cell_68`. |
 | `extractOCPLines.m` | Extract graphite-anode and NMC532-cathode OCP curves. |
 
@@ -211,7 +211,7 @@ The public repository also contains these Python compatibility entry points:
 
 | Script | Purpose |
 | --- | --- |
-| `MakeManuscriptFigures.py` | Run the seven-stage Python orchestration workflow. |
+| `MakeManuscriptFigures.py` | Run the nine-stage Python orchestration workflow. |
 | `ExtractAgeingData.py` | Process per-cell ageing data and export diagnostics and overview tables. |
 | `PlotCellSummary.py` | Create the Python per-cell summary. |
 | `PlotAgeingCombinedOverview.py` | Compare cyclic and calendar ageing results. |
@@ -220,7 +220,7 @@ The public repository also contains these Python compatibility entry points:
 | `PlotCharacterizationData_Cell15.py` | Create per-file characterisation diagnostics for `Cell_15`. |
 | `PlotCharacterizationResults.py` | Create per-cell OCV and EIS characterisation results. |
 | `PlotEISData.py` | Create ageing Nyquist plots. |
-| `PlotLiStrippingMethods_Cell35.py` | Create the lithium-stripping methods figure for `Cell_35`. |
+| `PlotLiStrippingMethods_Cell35.py` | Compare selected post-charge segments from `Cell_60` and `Cell_12`. |
 | `PlotReferencePerformanceCycleFigure_Cell68.py` | Create the reference-performance-cycle figure for `Cell_68`. |
 | `extractOCPLines.py` | Extract graphite-anode and NMC532-cathode OCP curves. |
 

@@ -274,7 +274,7 @@ figEIS = figure('Color', 'w', 'Units', 'centimeters', ...
 tl = tiledlayout(figEIS, 1, numel(eisSoCList), ...
     'TileSpacing', 'compact', 'Padding', 'compact');
 tl.Units = 'normalized';
-tl.OuterPosition = [0 0.28 1 0.72];              % pin panels; reserve bottom band for x-label + legend
+tl.OuterPosition = [0 0.25 1 0.75];              % pin panels; reserve bottom band for x-label + legend
 
 nS = numel(eisSoCList); nT = numel(tempsToShow_C);
 reC = cell(nS, nT); imC = cell(nS, nT); fC = cell(nS, nT);  % cached traces [m\Omega], [Hz]
@@ -348,7 +348,7 @@ lgdE = legend(tempHandles, arrayfun(@(t) sprintf('%d \\circC', t), tempsToShow_C
     'FontSize', PUB_FONTSIZE, 'Orientation', 'horizontal');
 drawnow;
 lgdE.Units = 'normalized';
-lgdE.Position = [0.08 0 0.84 0.04];                % bottom of reserved band, below the x-label
+lgdE.Position = [0.08 0.015 0.84 0.05];            % bottom of reserved band, below the x-label
 
 figEIS.PaperPositionMode = 'auto';
 for ax = findall(figEIS, 'Type', 'axes')'

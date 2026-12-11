@@ -7,7 +7,7 @@ Python counterpart of matlab_scripts/MakeManuscriptFigures.m (todo #104).
 Figure -> generator map (mirrors the MATLAB orchestrator):
     characterization_combined.pdf      -> PlotCharacterizationData_Cell15.py (see NOTE below)
     NextBMS_ReferencePerformanceCycle  -> PlotReferencePerformanceCycleFigure_Cell68.py
-    LiStrippingMethods.pdf             -> PlotLiStrippingMethods_Cell35.py
+    LiStrippingMethods_Reviewer2.pdf   -> PlotLiStrippingMethods_Cell35.py
     Anode.pdf / Cathode.pdf            -> extractOCPLines.py
     <cell>_CharacterizationOCV/EIS.pdf -> PlotCharacterizationResults.py (Cell_4/Cell_6/Cell_15)
     CyclicAgeing.pdf / CalendarAgeing  -> PlotAgeingCombinedOverview.py
@@ -209,7 +209,7 @@ def main():
     results.append(('PlotReferencePerformanceCycleFigure_Cell68', ok, err))
 
     ok, err = _run_stage(
-        'PlotLiStrippingMethods_Cell35 (LiStrippingMethods.pdf)',
+        'PlotLiStrippingMethods_Cell35 (LiStrippingMethods_Reviewer2.pdf)',
         lambda: importlib.import_module('PlotLiStrippingMethods_Cell35').main(),
         stems=('PlotLiStrippingMethods_Cell35',))
     results.append(('PlotLiStrippingMethods_Cell35', ok, err))

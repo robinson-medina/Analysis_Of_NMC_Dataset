@@ -1,37 +1,16 @@
 """
-PlotLiStrippingMethods_Cell35 - Methods figure for the Li-stripping
-detection / metric extraction method, Cell_35 only.
+Generate the post-charge methods comparison for Cell_60 and Cell_12.
 
-Python counterpart of matlab_scripts/PlotLiStrippingMethods_Cell35.m
-(todo #103).
+The fitted residual is a screening measure, not a validated stripping
+classification. This script matches PlotLiStrippingMethods_Cell35.m.
 
-DECISION (documented per the "make decisions overnight" instruction): the
-MATLAB source reads a cached raw-segment snapshot produced by
-misc/EvaluateStrippingFit.m (misc/.cache_stripping/Cell_35_rawSegs.mat),
-which is a MATLAB v7.3 (HDF5) .mat file with a nested cell-array-of-structs
-layout. Rather than reverse-engineer that HDF5 layout, this port takes the
-todo's documented alternative: it regenerates the same set of post-fast-
-charge C/5 discharge segments directly from Cell_35's cyclic-ageing CSV
-using the shared extract_dvdt_segments_all helper (Functions/
-extractDVdtSegmentsAll.py), which implements the identical detection/
-interpolation math as the MATLAB cache generator. The alpha grid-search
-fit and example-segment selection logic are ported line-for-line from the
-MATLAB script.
-
-One single-column two-panel publication figure (stacked (a)/(b)) comparing
-a low-alpha ("stripping") segment against an alpha~1 ("no stripping")
-segment: (a) V vs t with the analysis window shaded, (b) dV/dt vs t with
-power-law fits overlaid.
-
-Output: LiStrippingMethods.{png,pdf} in JournalScripts/pngs/ (R-022).
-
+Input: Cell_60.csv and Cell_12.csv from the cyclic-ageing dataset.
+Output: LiStrippingMethods_Reviewer2.png and .pdf in the figure-output folder.
 Author: GitHub Copilot (for Robinson Medina / Feye Hoekstra)
 Date: 2026-08-24
-
-Compliance: R-001, R-004, R-013, R-016, R-017, R-018, R-019, R-021, R-022, R-024.
 """
 
-import os
+import csv
 import sys
 from pathlib import Path
 
@@ -40,200 +19,159 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-matplotlib.rcParams['font.family'] = 'serif'
-matplotlib.rcParams['font.serif'] = ['Times New Roman']
-
 _SCRIPT_DIR = Path(__file__).resolve().parent
-_FUNCTIONS_CANDIDATES = (_SCRIPT_DIR.parent.parent / 'Functions', _SCRIPT_DIR.parent / 'Functions')
-for _FUNCTIONS_DIR in _FUNCTIONS_CANDIDATES:
-    if (_FUNCTIONS_DIR / "get_figure_output_dir.py").exists():
-        if str(_FUNCTIONS_DIR) not in sys.path:
-            sys.path.append(str(_FUNCTIONS_DIR))
+for _functions_dir in (_SCRIPT_DIR.parent.parent / 'Functions', _SCRIPT_DIR.parent / 'Functions'):
+    if (_functions_dir / 'extractDVdtSegmentsAll.py').is_file():
+        sys.path.insert(0, str(_functions_dir))
         break
 else:
-    raise FileNotFoundError(f"Shared Functions folder not found from {_SCRIPT_DIR}")
+    raise FileNotFoundError(f'Shared Functions folder not found from {_SCRIPT_DIR}')
 
-from loadAndPreprocessAgeingCsv import load_and_preprocess_ageing_csv  # noqa: E402
 from extractDVdtSegmentsAll import extract_dvdt_segments_all  # noqa: E402
 from get_figure_output_dir import get_figure_output_dir  # noqa: E402
 
-# Publication palette / fonts (R-017, R-019).
-_COL_BLUE = (0.10, 0.30, 0.70)   # "no stripping" / alpha ~ 1
-_COL_RED = (0.78, 0.20, 0.15)    # "stripping" / alpha << 1
-_COL_GREY = (0.45, 0.45, 0.45)
-_COL_BAND = (0.92, 0.92, 0.92)
+matplotlib.rcParams['font.family'] = 'serif'
+matplotlib.rcParams['font.serif'] = ['Times New Roman']
 
+DATA_ROOT = Path(r'\\tsn.tno.nl\RA-Data\SV\sv-072952\BTS Data\NEXTBMS\ZenodoRoot')
+EXAMPLES = (
+    ('Cell_60', pd.Timestamp('2024-03-12 18:12:52'), 0),
+    ('Cell_12', pd.Timestamp('2024-08-20 13:52:24'), 25),
+)
+TARGET_CURRENT = -11.6
+FIT_WINDOW = (30, 400)
+ALPHA_GRID = np.arange(0.10, 2.001, 0.02)
+PARAMS = {'tolerance_A': 0.1, 'minSegmentLength': 900,
+          'maxSegmentLength': 1500, 'smoothWin': 5}
 PUB_FONTSIZE = 8
-FIG_W_CM, FIG_H_CM = 9.29, 7.40
 
 
-def _fit_power_law(t, y, alpha_grid):
-    """Grid search over alpha for y = a + b * t^(-alpha); return (alpha, [a, b])."""
+def _read_interval(csv_path, target):
+    """Read an interval using the timestamp origin and subsequent dwell times."""
+    with csv_path.open('r', encoding='utf-8-sig', newline='') as stream:
+        reader = csv.reader(stream)
+        header = next(reader, None)
+        first = next(reader, None)
+        if not header or header[:3] != ['Time', 'Voltage [V]', 'Current [A]']:
+            raise ValueError(f'Unexpected CSV header in {csv_path}')
+        if not first or len(first) < 3:
+            raise ValueError(f'Missing first data row in {csv_path}')
+        origin = pd.to_datetime(first[0], format='%d-%b-%Y %H:%M:%S.%f', errors='raise')
+        target_s = (target - origin).total_seconds()
+        window_start = target_s - 120
+        window_end = target_s + PARAMS['maxSegmentLength'] + 120
+        if window_start < 0:
+            raise ValueError(f'Requested segment predates available data in {csv_path}')
 
+        elapsed = 0.0
+        parts = []
+        chunks = pd.read_csv(stream, header=None, usecols=[0, 1, 2], dtype=float,
+                             chunksize=250_000, encoding_errors='strict')
+        for chunk in chunks:
+            rows = chunk.to_numpy()
+            delta = rows[:, 0]
+            if not np.all(np.isfinite(delta)) or np.any(delta < 0):
+                raise ValueError(f'Invalid elapsed time in {csv_path}')
+            times = elapsed + np.cumsum(delta)
+            elapsed = times[-1]
+            keep = (times >= window_start) & (times <= window_end)
+            if np.any(keep):
+                parts.append(np.column_stack((times[keep], rows[keep, 1:])))
+            if elapsed > window_end:
+                break
+    if elapsed < window_end or not parts:
+        raise ValueError(f'The requested interval is incomplete in {csv_path}')
+    rows = np.concatenate(parts)
+    return origin, rows[:, 0], rows[:, 1], rows[:, 2]
+
+
+def _extract_trace(csv_path, target):
+    """Select the specified segment and fit its smoothed derivative."""
+    origin, time_s, voltage, current = _read_interval(csv_path, target)
+    time = pd.DatetimeIndex(origin + pd.to_timedelta(time_s, unit='s')).to_numpy()
+    gap = np.flatnonzero(np.diff(time_s) > 60) + 1
+    time[gap] = np.datetime64('NaT')
+    current[gap] = np.nan
+    segments = extract_dvdt_segments_all(time, voltage, current, time_s,
+                                          TARGET_CURRENT, PARAMS)
+    matches = [segment for segment in segments
+               if abs((pd.Timestamp(segment['start_time']) - target).total_seconds()) < 2]
+    if len(matches) != 1:
+        raise ValueError(f'Expected one segment within 2 s of {target} in {csv_path}; '
+                         f'found {len(matches)}')
+    segment = matches[0]
+    t = segment['timeS_interp']
+    derivative = segment['dVdt_Vpers']
+    mask = (t >= FIT_WINDOW[0]) & (t <= FIT_WINDOW[1]) & np.isfinite(derivative)
+    if np.count_nonzero(mask) != FIT_WINDOW[1] - FIT_WINDOW[0] + 1:
+        raise ValueError(f'Incomplete fit window in {csv_path}')
+    fit_time = t[mask]
+    y = derivative[mask]
     best_rss = np.inf
-    best_alpha, best_coef = np.nan, (np.nan, np.nan)
-    for a in alpha_grid:
-        design = np.column_stack([np.ones_like(t), t ** (-a)])
-        coef, *_ = np.linalg.lstsq(design, y, rcond=None)
-        residual = y - design @ coef
-        rss = np.sum(residual ** 2)
+    for alpha in ALPHA_GRID:
+        design = np.column_stack((np.ones(len(fit_time)), fit_time ** (-alpha)))
+        coefficients, *_ = np.linalg.lstsq(design, y, rcond=None)
+        residual = y - design @ coefficients
+        rss = float(residual @ residual)
         if rss < best_rss:
-            best_rss = rss
-            best_alpha = a
-            best_coef = coef
-    return best_alpha, best_coef
-
-
-def _prep_segment(seg, coef, alpha, smooth_win, fit_win_s):
-    """Return (t, V, dVdt, tFit, yFit) for one segment, matching MATLAB local_prepSegment."""
-
-    t = seg['timeS_interp']
-    v = seg['voltage_interp']
-    dvdt = pd.Series(np.gradient(v) / np.gradient(t)).rolling(
-        window=smooth_win, center=True, min_periods=1).mean().values
-    t_fit = np.linspace(fit_win_s[0], fit_win_s[1], 400)
-    y_fit = coef[0] + coef[1] * t_fit ** (-alpha)
-    return t, v, dvdt, t_fit, y_fit
+            best_rss, best_alpha, best_coefficients = rss, alpha, coefficients
+    fit = best_coefficients[0] + best_coefficients[1] * fit_time ** (-best_alpha)
+    return {'time': t, 'voltage': segment['voltage_interp'],
+            'derivative': derivative * 1000, 'fit_time': fit_time, 'fit': fit * 1000,
+            'alpha': best_alpha, 'rmse': np.sqrt(best_rss / len(fit_time)) * 1000,
+            'start_time': pd.Timestamp(segment['start_time']), 'count': len(fit_time)}
 
 
 def main():
-    """Generate LiStrippingMethods.pdf for Cell_35."""
+    """Generate the MATLAB-equivalent voltage and derivative panels."""
+    data_dir = DATA_ROOT / '4_Ageing' / 'Cyclic_ageing_data'
+    traces = []
+    for cell, target, _ in EXAMPLES:
+        csv_path = data_dir / cell / f'{cell}.csv'
+        print(f'Reading {cell} around {target}...', flush=True)
+        trace = _extract_trace(csv_path, target)
+        print(f"{cell}: start {trace['start_time']}, alpha {trace['alpha']:.2f}, "
+              f"RMSE {trace['rmse']:.4f} mV/s, N={trace['count']}", flush=True)
+        traces.append(trace)
 
-    data_root = r'\\tsn.tno.nl\RA-Data\SV\sv-072952\BTS Data\NEXTBMS\ZenodoRoot'
-    desired_folder = os.path.join(data_root, '4_Ageing', 'Cyclic_ageing_data')
-    cell_num = 'Cell_35'
+    fig, (ax_v, ax_d) = plt.subplots(2, 1, figsize=(8.33 / 2.54, 6.64 / 2.54))
+    colors = [(1, 0, 0), (1 / 255, 17 / 255, 181 / 255)]
+    shown_voltage = np.concatenate([tr['voltage'][tr['time'] <= 600] for tr in traces])
+    ax_v.axvspan(*FIT_WINDOW, color='0.94', zorder=0)
+    for (cell, _, temperature), trace, color in zip(EXAMPLES, traces, colors):
+        ax_v.plot(trace['time'], trace['voltage'], color=color, linewidth=1,
+                  label=f"{cell.replace('_', ' ')}, {temperature} °C, RMSE {trace['rmse']:.3f} mV/s")
+    ax_v.set(xlim=(0, 600), ylim=(shown_voltage.min() - 0.01, shown_voltage.max() + 0.01),
+             ylabel='Voltage [V]')
+    ax_v.tick_params(labelbottom=False)
+    ax_v.legend(loc='lower center', bbox_to_anchor=(0.5, 1), frameon=False,
+                fontsize=PUB_FONTSIZE)
+    ax_v.text(0.98, 0.94, '(a)', transform=ax_v.transAxes, ha='right', va='top')
 
-    smooth_win = 11              # movmean window (matches EvaluateStrippingFit.m)
-    fit_win_s = (30, 400)        # analysis window [s]
-    alpha_grid = np.arange(0.10, 2.00 + 1e-9, 0.02)
-    fast_charge_i_a = -11.6
-
-    pngs_dir = str(get_figure_output_dir('PlotLiStrippingMethods_Cell35'))
-
-    print(f'Loading and preprocessing {cell_num}...')
-    load_name = os.path.join(desired_folder, cell_num, f'{cell_num}.csv')
-    (time_with_gaps, time_s, voltage, current, _cell_temp, _chamber_temp,
-     _cum) = load_and_preprocess_ageing_csv(load_name)
-
-    time_index = pd.DatetimeIndex(time_with_gaps)
-    start_time, end_time = time_index[0], time_index[-20]
-    sel_mask = (time_index >= start_time) & (time_index <= end_time)
-    selected_time = time_index[sel_mask]
-    selected_voltage = voltage[sel_mask]
-    selected_current = current[sel_mask]
-    selected_time_s = time_s[sel_mask]
-
-    params = {'tolerance_A': 0.1, 'minSegmentLength': 900, 'maxSegmentLength': 1500,
-              'smoothWin': smooth_win}
-    raw_segs = extract_dvdt_segments_all(selected_time, selected_voltage, selected_current,
-                                          selected_time_s, fast_charge_i_a, params)
-    n_seg = len(raw_segs)
-    print(f'Detected {n_seg} post-fast-charge C/5 discharge segments.')
-    if n_seg == 0:
-        raise RuntimeError(f'No segments detected for {cell_num}; nothing to plot.')
-
-    # --- Fit alpha for every segment ---------------------------------------
-    alphas = np.full(n_seg, np.nan)
-    coefs = np.full((n_seg, 2), np.nan)
-    print('Fitting alpha for every segment ... ', end='')
-    for k, seg in enumerate(raw_segs):
-        t = seg['timeS_interp']
-        v = seg['voltage_interp']
-        if len(t) < 2:
-            continue
-        dvdt = pd.Series(np.gradient(v) / np.gradient(t)).rolling(
-            window=smooth_win, center=True, min_periods=1).mean().values
-        m = (t >= fit_win_s[0]) & (t <= fit_win_s[1]) & ~np.isnan(dvdt)
-        if np.count_nonzero(m) < 10:
-            continue
-        alpha, coef = _fit_power_law(t[m], dvdt[m], alpha_grid)
-        alphas[k] = alpha
-        coefs[k, :] = coef
-    print('done.')
-
-    # --- Pick example segments: low-alpha (early life) + alpha~1 (mid life) -
-    early_mask = np.zeros(n_seg, dtype=bool)
-    early_mask[:round(n_seg / 4)] = True
-    mid_mask = np.zeros(n_seg, dtype=bool)
-    mid_mask[round(n_seg / 4):round(3 * n_seg / 4)] = True
-
-    a_early = alphas.copy()
-    a_early[~early_mask] = np.nan
-    idx_low = int(np.nanargmin(a_early))
-
-    a_mid = np.abs(alphas - 1)
-    a_mid[~mid_mask] = np.nan
-    idx_unity = int(np.nanargmin(a_mid))
-
-    print(f"Low-alpha example:   segment {idx_low}, alpha = {alphas[idx_low]:.2f}, "
-          f"start = {pd.Timestamp(raw_segs[idx_low]['start_time'])}")
-    print(f"Alpha-~1 example:    segment {idx_unity}, alpha = {alphas[idx_unity]:.2f}, "
-          f"start = {pd.Timestamp(raw_segs[idx_unity]['start_time'])}")
-
-    t_l, v_l, d_l, t_fit_l, y_fit_l = _prep_segment(raw_segs[idx_low], coefs[idx_low], alphas[idx_low],
-                                                      smooth_win, fit_win_s)
-    t_u, v_u, d_u, t_fit_u, y_fit_u = _prep_segment(raw_segs[idx_unity], coefs[idx_unity], alphas[idx_unity],
-                                                      smooth_win, fit_win_s)
-
-    # --- One two-panel figure: (a) V vs t, (b) dV/dt vs t (R-024) -----------
-    fig, (ax_a, ax_b) = plt.subplots(2, 1, figsize=(FIG_W_CM / 2.54, FIG_H_CM / 2.54))
-
-    # Panel (a): voltage.
-    all_v = np.concatenate([v_l, v_u])
-    yl_a = [np.min(all_v), np.max(all_v)]
-    yl_a = [yl_a[0] - 0.05 * (yl_a[1] - yl_a[0]), yl_a[1] + 0.05 * (yl_a[1] - yl_a[0])]
-    ax_a.axvspan(fit_win_s[0], fit_win_s[1], color=_COL_BAND, zorder=0)
-    (h_u,) = ax_a.plot(t_u, v_u, color=_COL_BLUE, linewidth=1.0)
-    (h_l,) = ax_a.plot(t_l, v_l, color=_COL_RED, linewidth=1.0)
-    ax_a.set_xlim(0, max(np.max(t_l), np.max(t_u)))
-    ax_a.set_ylim(yl_a)
-    ax_a.set_ylabel('Voltage [V]', fontsize=PUB_FONTSIZE)
-    ax_a.grid(True)
-    ax_a.legend([h_u, h_l],
-                [f'mid-life, \u03b1 = {alphas[idx_unity]:.2f} (no stripping)',
-                 f'early life, \u03b1 = {alphas[idx_low]:.2f} (stripping)'],
-                loc='upper right', frameon=False, fontsize=PUB_FONTSIZE)
-    ax_a.text(np.mean(fit_win_s), yl_a[0] + 0.04 * (yl_a[1] - yl_a[0]), 'analysis window',
-              ha='center', fontsize=PUB_FONTSIZE - 2, fontstyle='italic', color=_COL_GREY)
-    ax_a.text(0.02, 0.94, '(a)', transform=ax_a.transAxes, fontsize=PUB_FONTSIZE, va='top')
-
-    # Panel (b): dV/dt with power-law fits.
-    m_l = (t_l >= fit_win_s[0]) & (t_l <= fit_win_s[1])
-    m_u = (t_u >= fit_win_s[0]) & (t_u <= fit_win_s[1])
-    all_d = np.concatenate([d_l[m_l], d_u[m_u]]) * 1e3
-    yl_b = [np.min(all_d), np.max(all_d)]
-    yl_b = [yl_b[0] - 0.20 * (yl_b[1] - yl_b[0]), yl_b[1] + 0.20 * (yl_b[1] - yl_b[0])]
-    ax_b.axvspan(fit_win_s[0], fit_win_s[1], color=_COL_BAND, zorder=0)
-    (h_u_dat,) = ax_b.plot(t_u, d_u * 1e3, '-', color=_COL_BLUE, linewidth=1.0)
-    (h_l_dat,) = ax_b.plot(t_l, d_l * 1e3, '-', color=_COL_RED, linewidth=1.0)
-    (h_u_fit,) = ax_b.plot(t_fit_u, y_fit_u * 1e3, '--', color=tuple(c * 0.6 for c in _COL_BLUE), linewidth=0.8)
-    (h_l_fit,) = ax_b.plot(t_fit_l, y_fit_l * 1e3, '--', color=tuple(c * 0.6 for c in _COL_RED), linewidth=0.8)
-    ax_b.set_xlim(0, max(np.max(t_l), np.max(t_u)))
-    ax_b.set_ylim(yl_b)
-    ax_b.set_xlabel('Time since current step [s]', fontsize=PUB_FONTSIZE)
-    ax_b.set_ylabel('dV/dt [mV/s]', fontsize=PUB_FONTSIZE)
-    ax_b.grid(True)
-    ax_b.legend([h_u_dat, h_u_fit, h_l_dat, h_l_fit],
-                ['mid-life data', f'fit, \u03b1 = {alphas[idx_unity]:.2f}',
-                 'early-life data', f'fit, \u03b1 = {alphas[idx_low]:.2f}'],
-                loc='best', frameon=False, fontsize=PUB_FONTSIZE, ncol=2)
-    ax_b.text(np.mean(fit_win_s), yl_b[0] + 0.04 * (yl_b[1] - yl_b[0]), 'analysis window',
-              ha='center', fontsize=PUB_FONTSIZE - 2, fontstyle='italic', color=_COL_GREY)
-    ax_b.text(0.02, 0.94, '(b)', transform=ax_b.transAxes, fontsize=PUB_FONTSIZE, va='top')
-
-    for ax in (ax_a, ax_b):
+    ax_d.axvspan(*FIT_WINDOW, color='0.94', zorder=0)
+    for trace, color in zip(traces, colors):
+        ax_d.plot(trace['time'], trace['derivative'], color=color, linewidth=1)
+        ax_d.plot(trace['fit_time'], trace['fit'], '--', color=color, linewidth=1)
+    ax_d.set(xlim=(0, 600), ylim=(-0.95, 0.1),
+             xlabel='Time since current step [s]', ylabel='dV/dt [mV/s]')
+    ax_d.text(0.02, 0.94, '(b)', transform=ax_d.transAxes, va='top')
+    ax_d.text(0.98, 0.06, 'Fit window: 30-400 s; dashed: fit',
+              transform=ax_d.transAxes, ha='right', va='bottom')
+    for ax in (ax_v, ax_d):
+        ax.grid(True)
         ax.tick_params(labelsize=PUB_FONTSIZE)
-        for label in ax.get_xticklabels() + ax.get_yticklabels():
-            label.set_fontname('Times New Roman')
         for spine in ax.spines.values():
             spine.set_visible(True)
-            spine.set_linewidth(0.8)  # R-017 item 4: axes frame
-
-    png_file = os.path.join(pngs_dir, 'LiStrippingMethods.png')
-    pdf_file = os.path.join(pngs_dir, 'LiStrippingMethods.pdf')
-    fig.savefig(png_file, dpi=300)
-    fig.savefig(pdf_file)
-    print(f'\nMethods figure saved:\n  {png_file}\n  {pdf_file}')
+            spine.set_linewidth(0.8)
+        for text in (ax.xaxis.label, ax.yaxis.label, *ax.texts):
+            text.set_fontsize(PUB_FONTSIZE)
+    fig.tight_layout(pad=0.4)
+    output_dir = get_figure_output_dir('PlotLiStrippingMethods_Cell35')
+    for extension in ('png', 'pdf'):
+        output = output_dir / f'LiStrippingMethods_Reviewer2.{extension}'
+        fig.savefig(output, dpi=300, bbox_inches='tight')
+        print(f'Saved: {output}')
+    plt.close(fig)
 
 
 if __name__ == '__main__':
